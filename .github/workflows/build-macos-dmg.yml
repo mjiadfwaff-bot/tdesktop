@@ -30,7 +30,7 @@ permissions:
 jobs:
   build-macos-dmg:
     name: macOS arm64 Release DMG
-    runs-on: macos-latest
+    runs-on: macos-15
 
     env:
       GIT: "https://github.com"
