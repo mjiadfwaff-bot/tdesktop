@@ -3,6 +3,15 @@ name: Build macOS DMG
 on:
   workflow_dispatch:
     inputs:
+      runner:
+        description: "macOS runner label"
+        required: false
+        type: choice
+        default: "macos-15"
+        options:
+          - "macos-15"
+          - "macos-latest"
+          - "macos-15-intel"
       publish_release:
         description: "Publish DMG to GitHub Release"
         required: false
@@ -29,15 +38,14 @@ permissions:
 
 jobs:
   build-macos-dmg:
-    name: macOS arm64 Release DMG
-    runs-on: macos-15
+    name: macOS Release DMG (${{ inputs.runner || 'macos-15' }})
+    runs-on: ${{ inputs.runner || 'macos-15' }}
 
     env:
       GIT: "https://github.com"
       CMAKE_GENERATOR: "Ninja"
       CMAKE_BUILD_TYPE: "Release"
       CMAKE_BUILD_PARALLEL_LEVEL: ""
-      CMAKE_PREFIX_PATH: "/opt/homebrew/opt/ffmpeg@6:/opt/homebrew/opt/openal-soft"
       TDE2E: "51743dfd01dff6179e2d8f7095729caa4e2222e9"
       WEBRTC: "b0f60203a4348eb4062346a18276170a499f9234"
       TLOTTIE: "92df98dc209bc39b1e567ec74a8c86a0af5239de"
@@ -72,19 +80,26 @@ jobs:
       - name: Set up Homebrew dependencies
         run: |
           libs="dav1d ffmpeg@6 jpeg-xl libavif libheif minizip openal-soft openh264 openssl opus qtbase qtimageformats qtshadertools qtsvg xz"
+          BREW_PREFIX="$(brew --prefix)"
+          ARCH="$(uname -m)"
+          echo "BREW_PREFIX=$BREW_PREFIX" >> "$GITHUB_ENV"
+          echo "ARCH=$ARCH" >> "$GITHUB_ENV"
+          echo "CMAKE_PREFIX_PATH=$BREW_PREFIX/opt/ffmpeg@6:$BREW_PREFIX/opt/openal-soft" >> "$GITHUB_ENV"
+
           brew update
           brew upgrade || true
           brew install autoconf automake ccache cmake libtool ninja pkg-config python $libs
           sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 
           xcodebuild -version > CACHE_KEY.txt
+          echo "$ARCH" >> CACHE_KEY.txt
           brew list --versions $libs >> CACHE_KEY.txt
           echo "$CMAKE_BUILD_TYPE" >> CACHE_KEY.txt
           echo "$MANUAL_CACHING" >> CACHE_KEY.txt
           echo "$GITHUB_WORKSPACE" >> CACHE_KEY.txt
           echo "CACHE_KEY=$(md5 -q CACHE_KEY.txt)" >> "$GITHUB_ENV"
 
-          echo "MACOSX_DEPLOYMENT_TARGET=$(grep 'set(QT_SUPPORTED_MIN_MACOS_VERSION' /opt/homebrew/Cellar/qtbase/*/lib/cmake/Qt6/Qt6ConfigExtras.cmake | sed -E 's/^.*"(.*)"\)$/\1/')" >> "$GITHUB_ENV"
+          echo "MACOSX_DEPLOYMENT_TARGET=$(grep 'set(QT_SUPPORTED_MIN_MACOS_VERSION' "$BREW_PREFIX"/Cellar/qtbase/*/lib/cmake/Qt6/Qt6ConfigExtras.cmake | sed -E 's/^.*"(.*)"\)$/\1/')" >> "$GITHUB_ENV"
           echo "LibrariesPath=$(pwd)" >> "$GITHUB_ENV"
 
           echo "RNNOISE=$(curl -sSL --header "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" https://api.github.com/repos/xiph/rnnoise/git/refs/heads/master | jq -r .object.sha)" >> "$GITHUB_ENV"
@@ -293,7 +308,7 @@ jobs:
       - name: Package DMG
         run: |
           cd "$REPO_NAME"
-          DMG_NAME="Telegram-${APP_VERSION}-macos-arm64.dmg"
+          DMG_NAME="Telegram-${APP_VERSION}-macos-${ARCH}.dmg"
           STAGE_DIR="build/dmg_stage"
           rm -rf "$STAGE_DIR" "build/$DMG_NAME"
           mkdir -p "$STAGE_DIR"
@@ -314,7 +329,7 @@ jobs:
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v7
         with:
-          name: Telegram-${{ env.APP_VERSION }}-macos-arm64-dmg
+          name: Telegram-${{ env.APP_VERSION }}-macos-${{ env.ARCH }}-dmg
           path: ${{ env.DMG_PATH }}
           retention-days: 14
 
@@ -334,7 +349,7 @@ jobs:
           else
             gh release create "$RELEASE_TAG" "$DMG_PATH" \
               --repo "$GITHUB_REPOSITORY" \
-              --title "Telegram Desktop ${APP_VERSION} (macOS arm64)" \
-              --notes "Automated macOS arm64 Release DMG build for Telegram Desktop ${APP_VERSION} (${APP_VERSION_ORIGINAL})." \
+              --title "Telegram Desktop ${APP_VERSION} (macOS)" \
+              --notes "Automated macOS (${ARCH}) Release DMG build for Telegram Desktop ${APP_VERSION} (${APP_VERSION_ORIGINAL})." \
               --target "$GITHUB_SHA"
           fi

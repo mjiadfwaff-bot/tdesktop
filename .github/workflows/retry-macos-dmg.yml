@@ -1,0 +1,51 @@
+name: Auto Retry macOS DMG
+
+on:
+  workflow_run:
+    workflows: ["Build macOS DMG"]
+    types:
+      - completed
+
+concurrency:
+  group: retry-macos-dmg-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  retry-on-runner-shortage:
+    name: Retry if macOS runner unavailable
+    runs-on: ubuntu-latest
+    if: ${{ github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 8 }}
+    permissions:
+      actions: write
+
+    steps:
+      - name: Check failure cause and retry
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          JOBS_JSON=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs")
+          FAILED_COUNT=$(echo "$JOBS_JSON" | jq '[.jobs[] | select(.conclusion == "failure")] | length')
+          UNACQUIRED_COUNT=$(echo "$JOBS_JSON" | jq '[.jobs[] | select(.conclusion == "failure" and ((.steps | length) == 0))] | length')
+
+          echo "Run $RUN_ID (attempt $ATTEMPT): failed=$FAILED_COUNT, unacquired=$UNACQUIRED_COUNT"
+
+          if [ "$FAILED_COUNT" -eq 0 ] || [ "$FAILED_COUNT" -ne "$UNACQUIRED_COUNT" ]; then
+            echo "Failure occurred after runner started (real build error); skipping automatic retry."
+            exit 0
+          fi
+
+          echo "macOS runner was not acquired due to capacity constraints. Waiting 5 minutes before retrying..."
+          sleep 300
+
+          CURRENT_STATE=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq '"\(.status):\(.conclusion):\(.run_attempt)"')
+          echo "Current run state before rerun: $CURRENT_STATE"
+          if [ "$CURRENT_STATE" != "completed:failure:$ATTEMPT" ]; then
+            echo "Run state changed; skipping rerun."
+            exit 0
+          fi
+
+          gh run rerun "$RUN_ID" --repo "$REPO" --failed
+          echo "Triggered rerun for run $RUN_ID (next attempt: $((ATTEMPT + 1)))."
