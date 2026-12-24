@@ -27,12 +27,12 @@ jobs:
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
           JOBS_JSON=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs")
-          FAILED_COUNT=$(echo "$JOBS_JSON" | jq '[.jobs[] | select(.conclusion == "failure")] | length')
-          UNACQUIRED_COUNT=$(echo "$JOBS_JSON" | jq '[.jobs[] | select(.conclusion == "failure" and ((.steps | length) == 0))] | length')
+          UNSUCCESSFUL_COUNT=$(echo "$JOBS_JSON" | jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled")] | length')
+          UNACQUIRED_COUNT=$(echo "$JOBS_JSON" | jq '[.jobs[] | select((.conclusion == "failure" or .conclusion == "cancelled") and ((.steps | length) == 0))] | length')
 
-          echo "Run $RUN_ID (attempt $ATTEMPT): failed=$FAILED_COUNT, unacquired=$UNACQUIRED_COUNT"
+          echo "Run $RUN_ID (attempt $ATTEMPT): unsuccessful=$UNSUCCESSFUL_COUNT, unacquired=$UNACQUIRED_COUNT"
 
-          if [ "$FAILED_COUNT" -eq 0 ] || [ "$FAILED_COUNT" -ne "$UNACQUIRED_COUNT" ]; then
+          if [ "$UNSUCCESSFUL_COUNT" -eq 0 ] || [ "$UNSUCCESSFUL_COUNT" -ne "$UNACQUIRED_COUNT" ]; then
             echo "Failure occurred after runner started (real build error); skipping automatic retry."
             exit 0
           fi
@@ -47,5 +47,5 @@ jobs:
             exit 0
           fi
 
-          gh run rerun "$RUN_ID" --repo "$REPO" --failed
+          gh run rerun "$RUN_ID" --repo "$REPO"
           echo "Triggered rerun for run $RUN_ID (next attempt: $((ATTEMPT + 1)))."
