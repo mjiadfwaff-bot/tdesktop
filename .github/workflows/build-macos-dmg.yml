@@ -7,11 +7,11 @@ on:
         description: "macOS runner label"
         required: false
         type: choice
-        default: "macos-15"
+        default: "macos-latest"
         options:
-          - "macos-15"
           - "macos-latest"
-          - "macos-15-intel"
+          - "macos-26"
+          - "macos-26-intel"
       publish_release:
         description: "Publish DMG to GitHub Release"
         required: false
@@ -38,8 +38,8 @@ permissions:
 
 jobs:
   build-macos-dmg:
-    name: macOS Release DMG (${{ inputs.runner || 'macos-15' }})
-    runs-on: ${{ inputs.runner || 'macos-15' }}
+    name: macOS Release DMG (${{ inputs.runner || 'macos-latest' }})
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
 
     env:
       GIT: "https://github.com"
@@ -104,9 +104,9 @@ jobs:
 
           echo "RNNOISE=$(curl -sSL --header "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" https://api.github.com/repos/xiph/rnnoise/git/refs/heads/master | jq -r .object.sha)" >> "$GITHUB_ENV"
 
-      - name: Rust libraries cache
+      - name: Restore Rust libraries cache
         id: cache-tdesktop-rust
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.LibrariesPath }}/local/tdesktop_rust
           key: ${{ runner.OS }}-dmg-tdesktop-rust-${{ env.TLOTTIE }}-${{ env.WALLET_ENGINE }}-${{ env.TINYASR }}-${{ env.TINYLID }}-${{ env.TMATH }}-${{ env.TMARKDOWN }}-${{ env.RUST_PATCHES }}-${{ env.RUST_TOOLCHAIN }}-${{ env.CACHE_KEY }}
@@ -203,9 +203,16 @@ jobs:
             --library --out-dir "$LibrariesPath/local/tdesktop_rust/include/wallet_engine" \
             target/release/libtdesktop_rust.dylib
 
-      - name: RNNoise cache
+      - name: Save Rust libraries cache
+        if: steps.cache-tdesktop-rust.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.LibrariesPath }}/local/tdesktop_rust
+          key: ${{ steps.cache-tdesktop-rust.outputs.cache-primary-key }}
+
+      - name: Restore RNNoise cache
         id: cache-rnnoise
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.LibrariesPath }}/local/rnnoise
           key: ${{ runner.OS }}-dmg-rnnoise-${{ env.RNNOISE }}-${{ env.CACHE_KEY }}
@@ -222,9 +229,16 @@ jobs:
           make -j"$(sysctl -n hw.logicalcpu)"
           make install
 
-      - name: WebRTC cache
+      - name: Save RNNoise cache
+        if: steps.cache-rnnoise.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.LibrariesPath }}/local/rnnoise
+          key: ${{ steps.cache-rnnoise.outputs.cache-primary-key }}
+
+      - name: Restore WebRTC cache
         id: cache-webrtc
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.LibrariesPath }}/local/tg_owt
           key: ${{ runner.OS }}-dmg-webrtc-${{ env.WEBRTC }}-${{ env.CACHE_KEY }}
@@ -245,9 +259,16 @@ jobs:
           cmake --build build
           cmake --install build
 
-      - name: TDE2E cache
+      - name: Save WebRTC cache
+        if: steps.cache-webrtc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.LibrariesPath }}/local/tg_owt
+          key: ${{ steps.cache-webrtc.outputs.cache-primary-key }}
+
+      - name: Restore TDE2E cache
         id: cache-tde2e
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.LibrariesPath }}/local/tde2e
           key: ${{ runner.OS }}-dmg-tde2e-${{ env.TDE2E }}-${{ env.CACHE_KEY }}
@@ -266,6 +287,13 @@ jobs:
           cmake -Bbuild . -DCMAKE_INSTALL_PREFIX="$LibrariesPath/local/tde2e" -DTD_E2E_ONLY=ON
           cmake --build build
           cmake --install build
+
+      - name: Save TDE2E cache
+        if: steps.cache-tde2e.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.LibrariesPath }}/local/tde2e
+          key: ${{ steps.cache-tde2e.outputs.cache-primary-key }}
 
       - name: Setup ccache
         uses: hendrikmuhs/ccache-action@v1.2
